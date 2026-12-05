@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# CMake / Embedded Firmware Builds
+**/cmake-build-*/
+**/build/
+*.elf
+*.bin
+*.hex
+*.map
+*.o
+*.d
+
+# Secrets & Local Config
+.env
+.env.*
+*.local.json
+
+# Scratch / Temp
+tmp/
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
