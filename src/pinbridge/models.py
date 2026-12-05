@@ -75,6 +75,20 @@ class NetConnection:
 
 
 @dataclass
+class SchematicNetLabel:
+    primitive_id: str
+    wire_id: str
+    net_name: str
+    schematic_name: str
+    page_name: str
+    x: float
+    y: float
+    rotation: float = 0.0
+    visible: bool = True
+    attached_pins: list[str] = field(default_factory=list)
+
+
+@dataclass
 class PcbLayer:
     layer_id: int
     name: str
@@ -177,6 +191,7 @@ class BoardSpec:
     project: ProjectMeta
     schematic_components: list[SchematicComponent] = field(default_factory=list)
     schematic_nets: list[NetConnection] = field(default_factory=list)
+    schematic_net_labels: list[SchematicNetLabel] = field(default_factory=list)
     pcb_layers: list[PcbLayer] = field(default_factory=list)
     pcb_board_outlines: list[list[Any]] = field(default_factory=list)
     pcb_net_infos: list[PcbNetInfo] = field(default_factory=list)

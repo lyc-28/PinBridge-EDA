@@ -40,6 +40,7 @@ from pinbridge.models import (
     PcbVia,
     ProjectMeta,
     SchematicComponent,
+    SchematicNetLabel,
     SchematicPin,
     mil_to_mm,
 )
@@ -288,7 +289,7 @@ def _parse_schematic_sheet(
     point_to_nodes: dict[tuple[int, int], list[NetPinRef]],
     explicit_net_points: dict[str, list[tuple[int, int]]],
     all_segments: list[tuple[str, float, float, float, float, str | None]],
-) -> tuple[list[SchematicComponent], str]:
+) -> tuple[list[SchematicComponent], list[SchematicNetLabel], str]:
     """Parse one `.esch2` sheet and contribute components & connectivity to project graph."""
     docs = _parse_stream_docs(sheet_path)
     symbols: dict[str, _DocSection] = {}
@@ -314,13 +315,18 @@ def _parse_schematic_sheet(
             sch_pages.append(d)
 
     components: list[SchematicComponent] = []
+    net_labels: list[SchematicNetLabel] = []
     sheet_name = sheet_path.stem
+    schematic_name = sheet_path.parent.name
 
     for page in sch_pages:
         attrs_by_parent: dict[str, dict[str, Any]] = defaultdict(dict)
         raw_comps: dict[str, dict[str, Any]] = {}
         raw_wires: dict[str, dict[str, Any]] = {}
         raw_lines: list[dict[str, Any]] = []
+        page_net_labels: list[SchematicNetLabel] = []
+        wire_points: dict[str, set[tuple[int, int]]] = defaultdict(set)
+        page_pin_points: dict[tuple[int, int], list[str]] = defaultdict(list)
 
         for h, p in page.records:
             rtype = h.get("type")
@@ -328,7 +334,23 @@ def _parse_schematic_sheet(
                 raw_comps[str(h.get("id", ""))] = p
             elif rtype == "ATTR":
                 parent_id = str(p.get("parentId", ""))
-                attrs_by_parent[parent_id][str(p.get("key", ""))] = p.get("value")
+                key = str(p.get("key", ""))
+                val = p.get("value")
+                attrs_by_parent[parent_id][key] = val
+                if key == "NET" and val:
+                    page_net_labels.append(
+                        SchematicNetLabel(
+                            primitive_id=str(h.get("id", "")),
+                            wire_id=parent_id,
+                            net_name=str(val),
+                            schematic_name=schematic_name,
+                            page_name=sheet_name,
+                            x=float(p.get("x", 0.0)),
+                            y=float(p.get("y", 0.0)),
+                            rotation=float(p.get("rotation", 0.0)),
+                            visible=bool(p.get("valueVisible", True)),
+                        )
+                    )
             elif rtype == "WIRE":
                 raw_wires[str(h.get("id", ""))] = p
             elif rtype == "LINE":
@@ -346,6 +368,8 @@ def _parse_schematic_sheet(
             p1 = _snap_key(sx, sy)
             p2 = _snap_key(ex, ey)
             uf.union(p1, p2)
+            wire_points[wid].add(p1)
+            wire_points[wid].add(p2)
             if net_name:
                 explicit_net_points[net_name].append(p1)
             all_segments.append((sheet_name, sx, sy, ex, ey, net_name))
@@ -436,6 +460,7 @@ def _parse_schematic_sheet(
                 )
                 sk = _snap_key(wx, wy)
                 uf.find(sk)
+                page_pin_points[sk].append(f"{designator}.{pnum}")
                 point_to_nodes[sk].append(
                     NetPinRef(
                         designator=designator,
@@ -483,7 +508,15 @@ def _parse_schematic_sheet(
                 )
             )
 
-    return components, edit_version
+        # Link each net label's wire to directly attached component pins
+        for lbl in page_net_labels:
+            attached: list[str] = []
+            for pt in wire_points.get(lbl.wire_id, ()):
+                attached.extend(page_pin_points.get(pt, ()))
+            lbl.attached_pins = sorted(set(attached))
+        net_labels.extend(page_net_labels)
+
+    return components, net_labels, edit_version
 
 
 def _build_schematic_nets(
@@ -863,13 +896,15 @@ def parse_eprj3(target: str | Path) -> BoardSpec:
     explicit_net_points: dict[str, list[tuple[int, int]]] = defaultdict(list)
     all_segments: list[tuple[str, float, float, float, float, str | None]] = []
     sch_components: list[SchematicComponent] = []
+    sch_net_labels: list[SchematicNetLabel] = []
     edit_version = ""
 
     for sf in sch_files:
-        comps, ver = _parse_schematic_sheet(
+        comps, labels, ver = _parse_schematic_sheet(
             sf, uf, point_to_nodes, explicit_net_points, all_segments
         )
         sch_components.extend(comps)
+        sch_net_labels.extend(labels)
         if ver and not edit_version:
             edit_version = ver
 
@@ -917,6 +952,7 @@ def parse_eprj3(target: str | Path) -> BoardSpec:
         project=meta,
         schematic_components=sch_components,
         schematic_nets=sch_nets,
+        schematic_net_labels=sch_net_labels,
         pcb_layers=pcb_layers,
         pcb_board_outlines=pcb_outlines,
         pcb_net_infos=pcb_net_infos,

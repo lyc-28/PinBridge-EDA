@@ -1,0 +1,42 @@
+{
+  "part_number": "ESP32-S3-WROOM-1",
+  "family": "ESP32-S3",
+  "arch": "xtensa-lx7",
+  "package": "Module-41",
+  "aliases": ["ESP32-S3", "ESP32-S3FN8", "ESP32-S3-WROOM-1-N16R8", "ESP32-S3-WROOM-1-N8R2"],
+  "lcsc_parts": ["C2913200", "C2913202"],
+  "voltage_v": 3.3,
+  "max_sysclk_mhz": 240,
+  "hse_range_mhz": [40.0, 40.0],
+  "default_hse_mhz": 40.0,
+  "gpio_matrix": true,
+  "debug_pins": {
+    "GPIO19": "USB_DM",
+    "GPIO20": "USB_DP"
+  },
+  "boot_pins": {
+    "GPIO0": {"pin_number": "27", "expected": "pullup_or_boot_button", "strapping": true},
+    "GPIO3": {"pin_number": "15", "expected": "jtag_strapping", "strapping": true},
+    "GPIO45": {"pin_number": "26", "expected": "pulldown_3v3_flash", "strapping": true},
+    "GPIO46": {"pin_number": "16", "expected": "pulldown_boot_log", "strapping": true}
+  },
+  "clock_pins": {},
+  "reset_pins": ["3"],
+  "pins": [
+    {"pin_number": "1", "port": "GND", "type": "power", "functions": ["GND"], "remap_functions": []},
+    {"pin_number": "2", "port": "3V3", "type": "power", "functions": ["3V3", "VCC"], "remap_functions": []},
+    {"pin_number": "3", "port": "EN", "type": "reset", "functions": ["EN", "NRST", "CHIP_PU"], "remap_functions": []},
+    {"pin_number": "4", "port": "GPIO4", "type": "io", "functions": ["GPIO4"], "remap_functions": []},
+    {"pin_number": "5", "port": "GPIO5", "type": "io", "functions": ["GPIO5"], "remap_functions": []},
+    {"pin_number": "6", "port": "GPIO6", "type": "io", "functions": ["GPIO6"], "remap_functions": []},
+    {"pin_number": "7", "port": "GPIO7", "type": "io", "functions": ["GPIO7"], "remap_functions": []},
+    {"pin_number": "13", "port": "GPIO19", "type": "io", "functions": ["GPIO19", "USB_DM"], "remap_functions": []},
+    {"pin_number": "14", "port": "GPIO20", "type": "io", "functions": ["GPIO20", "USB_DP"], "remap_functions": []},
+    {"pin_number": "15", "port": "GPIO3", "type": "strapping", "functions": ["GPIO3"], "remap_functions": []},
+    {"pin_number": "16", "port": "GPIO46", "type": "strapping", "functions": ["GPIO46"], "remap_functions": []},
+    {"pin_number": "26", "port": "GPIO45", "type": "strapping", "functions": ["GPIO45"], "remap_functions": []},
+    {"pin_number": "27", "port": "GPIO0", "type": "strapping", "functions": ["GPIO0", "BOOT0"], "remap_functions": []},
+    {"pin_number": "36", "port": "RXD0", "type": "io", "functions": ["GPIO44", "UART0_RX", "USART0_RX"], "remap_functions": []},
+    {"pin_number": "37", "port": "TXD0", "type": "io", "functions": ["GPIO43", "UART0_TX", "USART0_TX"], "remap_functions": []}
+  ]
+}
