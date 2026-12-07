@@ -155,6 +155,23 @@ pytest -v
 - **软硬物理联动（`FirmwareConstraintHint`）**：
   - 自动向固件层注入配置提示（例如 USB 换层缺地过孔时提示启用全速 12M 并开启 SOF 重传机制，SPI 跨分割或超长时提示降低预分频）。
 
+### 4. 固件生成、物理约束联动与编译自愈（`firmware_generator.py` & `build_runner.py`）
+- **CMake + Ninja + GCC 嵌入式工程生成**：
+  - 自动生成标准 CLion 原生目录结构（`CMakeLists.txt`、`arm-none-eabi.cmake`、`Core/`、`Drivers/CMSIS`、`ld/`、`startup/`）；
+  - 纯轻量化标准 CMSIS 寄存器定义与中断向量表，脱离庞大厂商 SDK 依赖，瞬间秒级构建；
+- **硬件拓扑与 SI/PI 约束物理注入（`board_config.h` & `board_config.c`）**：
+  - 晶振频率自动计算 PLL 倍频系数（如 8MHz HSE 自动计算 9 倍频达到 72MHz 系统主频）；
+  - 用户 LED / 按键有效电平自动生成安全操控宏（如 `LED2_On()`, `LED2_Off()`, `LED2_Toggle()`）；
+  - 将 PCB SI/PI 审查结论落地为代码级保护策略（如 `BOARD_USB_FS_ENABLE_SOF_RETRY`, `BOARD_SPI1_PRESCALER`）；
+- **用户业务代码防冲保护（User Code Preservation）**：
+  - 严格识别并保留 `/* USER CODE BEGIN <tag> */ ... /* USER CODE END <tag> */` 区块，重新生成固件时用户编写的业务逻辑 100% 完好无损；
+- **全自动编译与 Cppcheck 静态合规**：
+  - 一键驱动本地 `cmake -G Ninja`、`ninja` 构建输出 `.elf`、`.bin`、`.hex` 与 `.map` 固件产物；
+  - 联动 `cppcheck` 进行内存与越界静态分析，实现 0 Error 交付；
+- **编译器报错自愈引擎（`CompilerSelfHealer`）**：
+  - 捕获 `file:line:col: error` 编译日志，智能识别宏名拼写错误（如 `did you mean ...`）、缺失标准头文件（`<stdint.h>`, `<stdbool.h>`, `<stddef.h>`）、未声明函数原型及链接未定义符号；
+  - 实施规则/LLM 驱动的原位源码补丁重编迭代，直至实现 0 Error 成功收敛。
+
 ---
 
 ## 📅 项目路线图与阶段进展
@@ -174,10 +191,12 @@ pytest -v
   - 8 项 SI/PI 与几何拓扑检查规则
   - 硬件风险向固件约束联动输出（`FirmwareConstraintHint`）
   - 嘉立创EDA专业版 PCB 视图图元自动高亮测试（`test_pcb_checker.py`）
-- [ ] **Stage 4**：固件生成、物理约束联动与编译自愈（`backends/` + `build_runner.py`）
-  - CLion 原生 CMake + Ninja + arm-none-eabi-gcc 固件工程生成后端
-  - PCB 物理缺陷（走线超长、跨分割）驱动固件外设时钟降频与 GPIO 配置
-  - 自动编译执行、Cppcheck 静态检查与报错 LLM 定位修复闭环
+- [x] **Stage 4**：固件生成、物理约束联动与编译自愈（`firmware_generator.py` + `build_runner.py`）
+  - 标准 CMake + Ninja + arm-none-eabi-gcc 嵌入式工程生成引擎
+  - 自动注入 CMSIS 寄存器定义、启动汇编、链接脚本与轻量 HAL 驱动
+  - PCB 物理风险（高速走线回流地孔缺失、走线超长、跨分割）自动注入固件参数（USB 校验重传、SPI 降频、GPIO medium slew rate）
+  - 用户业务代码防冲保护（保留 `/* USER CODE BEGIN ... */` 块）
+  - 自动编译执行（生成 `.elf` / `.bin` / `.hex` / `.map`）、Cppcheck 静态分析与编译器错误自愈闭环（`test_firmware.py`）
 - [ ] **Stage 5**：AI Agent 多模型兼容横评与交付
   - 统一 OpenAI-Compatible 适配层（`llm_adapter.py`）
   - 命令行 Runner（`cli.py`）与 MCP 服务器（`mcp_server.py`）
