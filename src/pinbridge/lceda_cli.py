@@ -480,13 +480,57 @@ return { projectId, updatedCount: results.length, results, persist: persistResul
             )
         )
 
-    def pcb_select_primitives(self, session_id: str, primitive_ids: list[str]) -> Any:
-        """Select/highlight PCB primitives in the active PCB view by primitive ID."""
+    def pcb_select_primitives(
+        self,
+        session_id: str,
+        primitive_ids: list[str],
+        *,
+        pcb_uuid: str | None = None,
+    ) -> dict[str, Any]:
+        """Open the target PCB document and select/highlight primitives by ID."""
         code = """
-const { primitiveIds } = __CLI__.args;
+const { primitiveIds, pcbUuid } = __CLI__.args;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let proj = null;
+for (let i = 0; i < 40; i++) {
+  proj = await eda.dmt_Project.getCurrentProjectInfo().catch(() => null);
+  if (proj && proj.uuid) break;
+  await sleep(500);
+}
+if (!proj || !proj.uuid) throw new Error('NO_CURRENT_PROJECT');
+await eda.dmt_Project.waitForReady(proj.uuid, 30000);
+
+const pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
+if (!pcbs || pcbs.length === 0) throw new Error('NO_PCBS');
+const targetPcb = pcbUuid ? pcbs.find(p => p.uuid === pcbUuid) : pcbs[0];
+if (!targetPcb || !targetPcb.uuid) throw new Error('PCB_NOT_FOUND');
+
+const tabId = await eda.dmt_EditorControl.openDocument(targetPcb.uuid);
+if (!tabId) throw new Error('OPEN_PCB_DOCUMENT_FAILED');
+const ready = await eda.dmt_EditorControl.waitForDocumentReady(tabId, 30000);
+if (!ready) throw new Error('PCB_DOCUMENT_NOT_READY');
+
 await eda.pcb_SelectControl.clearSelected();
-if (!primitiveIds || primitiveIds.length === 0) return { selected: 0 };
-const ok = await eda.pcb_SelectControl.doSelectPrimitives(primitiveIds);
-return { selected: primitiveIds.length, ok };
+const uniqIds = Array.from(new Set((primitiveIds || []).map(String).filter(Boolean)));
+if (uniqIds.length === 0) {
+  return { pcbUuid: targetPcb.uuid, tabId, requested: 0, ok: true, selectedIds: [] };
+}
+const ok = await eda.pcb_SelectControl.doSelectPrimitives(uniqIds);
+const selectedIds = await eda.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId().catch(() => []);
+return {
+  pcbUuid: targetPcb.uuid,
+  pcbName: targetPcb.name,
+  tabId,
+  requested: uniqIds.length,
+  ok: Boolean(ok),
+  selectedIds: Array.isArray(selectedIds) ? selectedIds : []
+};
 """
-        return self.invoke(session_id, code=code, args={"primitiveIds": primitive_ids})
+        return dict(
+            self.invoke(
+                session_id,
+                code=code,
+                args={"primitiveIds": primitive_ids, "pcbUuid": pcb_uuid},
+                timeout_ms=60000,
+            )
+        )
