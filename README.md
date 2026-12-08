@@ -85,38 +85,65 @@ python -m pip install pytest
 python -c "from pinbridge.lceda_cli import LcedaCli; print(LcedaCli().doctor())"
 ```
 
-### 3. 一键解析 `.eprj3` 工程并生成标准 `board_spec.json`
+### 3. 一键全链路闭环命令（推荐：`pinbridge` CLI）
 
 ```bash
+# 完整闭环：解析 -> 原理图审查/CLI 自愈 -> PCB SI/PI 审查/高亮 -> 生成 CMake 固件 & 编译自愈
+pinbridge run examples/case2_fault_self_heal -o build/demo_run --heal-sch --highlight-pcb --heal-build --llm-provider mock
+
+# 查看支持的 10+ 家大模型厂商与环境变量状态
+pinbridge providers
+
+# 对比两个硬件改版/挪脚差异（如 STM32F103 -> GD32F103）
+pinbridge diff examples/case1_clean_stm32 examples/case3_pin_migration
+
+# 生成跨平台固件（支持 STM32F103C8T6 / GD32F103C8T6 / STM32F411CEU6 / ESP32-S3-WROOM-1）
+pinbridge gen-fw examples/case3_pin_migration -o build/fw_gd32 --target-mcu GD32F103C8T6 --heal-build
+```
+
+### 4. 一键运行 3 个标准测试案例与预期输出
+
+```bash
+# 运行全部 3 个标准可复现案例（含 JLCEDA Pro CLI 无头自愈与高亮）
+python3 scripts/run_cases.py --live-cli
+```
+
+| 测试案例 | 工程目录 | 预期结果 |
+| :--- | :--- | :--- |
+| **Case 1（正常全流程）** | `examples/case1_clean_stm32` | 原理图 0 Error、PCB 0 Error、CMake + Ninja + Cppcheck 编译 0 Error 输出 `.elf/.bin/.hex` |
+| **Case 2（异常审查与自愈）** | `examples/case2_fault_self_heal` | 检出串口 TX/RX 反接（2 Errors）并调用 CLI 原位修复为 0；检出 20 项 PCB SI/PI 缺陷并高亮图元；向固件注入 `BOARD_USB_FS_ENABLE_SOF_RETRY` 并编译 0 Error |
+| **Case 3（改版挪脚与跨平台自愈）** | `examples/case3_pin_migration` | `diff` 检出主控切换 `STM32F103C8T6 -> GD32F103C8T6` 及 `PC13->PB12`、`PA9/PA10->PB6/PB7` 重映射；生成 108MHz GD32 工程，捕获并自愈编译报错至 0 Error |
+
+### 5. MCP Server 与 Agent Skill 接入
+
+- **Skill 包**：[`skill/SKILL.md`](skill/SKILL.md)（可直接导入 OpenCode / Claude Code / Codex / 嘉立创 AI Agent）
+- **MCP Server（stdio JSON-RPC 2.0）**：在宿主配置中添加：
+
+```json
+{
+  "mcp": {
+    "pinbridge-eda": {
+      "type": "local",
+      "command": ["python3", "-m", "pinbridge.mcp_server"]
+    }
+  }
+}
+```
+
+### 6. 分模块 CLI 与全套自动化测试
+
+```bash
+# 分步调用
 python -m pinbridge.eprj3_parser "examples/立创·地阔星STM32F103C8T6开发板" --json-out output/board_spec.json
-```
-
-### 4. 一键运行原理图逻辑审查与 CLI 原位修复
-
-```bash
-# 审查原理图（引脚复用合法性、TX/RX 对调、I2C 缺上拉、晶振频率及电路拓扑）
-python -m pinbridge.sch_checker "examples/立创·地阔星STM32F103C8T6开发板"
-
-# 原位修复原理图（对异常案例自动调用 lceda-pro invoke 修正网络标号并落盘）
-python -m pinbridge.sch_checker "path/to/buggy_project" --heal
-```
-
-### 5. 一键运行 PCB 物理合规 / 高速线 SI/PI 检查并在 EDA 中高亮
-
-```bash
-# 运行 8 项 SI/PI 确定性几何审核，输出量化报告
-python -m pinbridge.pcb_checker "examples/立创·地阔星STM32F103C8T6开发板" --json-out output/pcb_report.json
-
-# 联动嘉立创EDA专业版：在 PCB 画布中自动高亮所有违规走线与过孔图元
+python -m pinbridge.sch_checker "examples/case2_fault_self_heal" --heal
 python -m pinbridge.pcb_checker "examples/立创·地阔星STM32F103C8T6开发板" --highlight
-```
 
-### 6. 运行全套自动化测试
-
-```bash
-pytest -v
+# 全套 22 项单元与实机集成测试
+python3 -m pytest -v
 ```
-*(当前全套 12/12 单元与集成测试均 100% 通过)*
+*(当前全套 22/22 单元与实机集成测试均 100% 通过)*
+
+相关交付文档：[`ACCEPTANCE.md`](ACCEPTANCE.md)（逐条验收清单） · [`BENCHMARKS.md`](BENCHMARKS.md)（多模型厂商横评日志）
 
 ---
 
@@ -197,10 +224,11 @@ pytest -v
   - PCB 物理风险（高速走线回流地孔缺失、走线超长、跨分割）自动注入固件参数（USB 校验重传、SPI 降频、GPIO medium slew rate）
   - 用户业务代码防冲保护（保留 `/* USER CODE BEGIN ... */` 块）
   - 自动编译执行（生成 `.elf` / `.bin` / `.hex` / `.map`）、Cppcheck 静态分析与编译器错误自愈闭环（`test_firmware.py`）
-- [ ] **Stage 5**：AI Agent 多模型兼容横评与交付
-  - 统一 OpenAI-Compatible 适配层（`llm_adapter.py`）
-  - 命令行 Runner（`cli.py`）与 MCP 服务器（`mcp_server.py`）
-  - 3 个标准测试案例（Case 1 正常、Case 2 异常自愈、Case 3 改版迁移）
+- [x] **Stage 5**：AI Agent 多模型兼容横评与交付
+  - 统一 OpenAI-Compatible + Anthropic 适配层（`llm_adapter.py`，支持 10+ 厂商）
+  - 命令行 Runner（`cli.py`）、MCP 服务器（`mcp_server.py`）与 Agent Skill（`skill/SKILL.md`）
+  - 硬件改版/挪脚追踪（`board_diff.py`）与跨平台迁移（`GD32F103C8T6`、`STM32F411CEU6`、`ESP32-S3-WROOM-1`）
+  - 3 个标准测试案例（Case 1 正常、Case 2 异常自愈、Case 3 改版迁移）与一键验证脚本（`scripts/run_cases.py`）
   - 多模型厂商评测日志（`BENCHMARKS.md`）与交付验收文档（`ACCEPTANCE.md`）
 
 ---
