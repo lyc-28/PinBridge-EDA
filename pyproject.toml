@@ -10,6 +10,10 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = []
 
+[project.scripts]
+pinbridge = "pinbridge.cli:main"
+pinbridge-mcp = "pinbridge.mcp_server:main"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",

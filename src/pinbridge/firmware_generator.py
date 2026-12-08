@@ -70,6 +70,61 @@ class GpioPinConfig:
     active_level: int = 1  # 1 for active-high, 0 for active-low
 
 
+@dataclass(frozen=True)
+class McuTargetProfile:
+    profile_key: str  # "stm32f103" | "gd32f103" | "stm32f411" | "esp32s3"
+    display_name: str
+    family: str
+    arch: str
+    sysclk_hz: int
+    cpu_flags: str
+    compile_defs: tuple[str, ...]
+
+
+def resolve_mcu_profile(target_mcu: str) -> McuTargetProfile:
+    """Resolve target MCU string into concrete compiler/architecture profile."""
+    upper = (target_mcu or "STM32F103C8T6").upper()
+    if "ESP32" in upper:
+        return McuTargetProfile(
+            profile_key="esp32s3",
+            display_name=target_mcu,
+            family="ESP32-S3",
+            arch="xtensa-esp32s3",
+            sysclk_hz=240000000,
+            cpu_flags="",
+            compile_defs=("PINBRIDGE_TARGET_ESP32S3", "CONFIG_IDF_TARGET_ESP32S3"),
+        )
+    if "GD32F103" in upper or "GD32" in upper:
+        return McuTargetProfile(
+            profile_key="gd32f103",
+            display_name=target_mcu,
+            family="GD32F10x",
+            arch="cortex-m3",
+            sysclk_hz=108000000,
+            cpu_flags="-mcpu=cortex-m3 -mthumb",
+            compile_defs=("GD32F10X_MD", "PINBRIDGE_TARGET_GD32"),
+        )
+    if "STM32F411" in upper or "STM32F4" in upper:
+        return McuTargetProfile(
+            profile_key="stm32f411",
+            display_name=target_mcu,
+            family="STM32F4xx",
+            arch="cortex-m4",
+            sysclk_hz=100000000,
+            cpu_flags="-mcpu=cortex-m4 -mthumb",
+            compile_defs=("STM32F411xE", "PINBRIDGE_TARGET_STM32F4"),
+        )
+    return McuTargetProfile(
+        profile_key="stm32f103",
+        display_name=target_mcu,
+        family="STM32F1xx",
+        arch="cortex-m3",
+        sysclk_hz=72000000,
+        cpu_flags="-mcpu=cortex-m3 -mthumb",
+        compile_defs=("STM32F103xB", "PINBRIDGE_TARGET_STM32F1"),
+    )
+
+
 class FirmwareGenerator:
     """Standard CMake + Ninja firmware generator with SI/PI constraint injection."""
 
@@ -79,11 +134,14 @@ class FirmwareGenerator:
         topology: SchematicTopology | None = None,
         pcb_report: PcbCheckReport | None = None,
         target_mcu: str | None = None,
+        diff_summary: str | None = None,
     ) -> None:
         self.board = board
         self.topology = topology or extract_circuit_topology(board)
         self.pcb_report = pcb_report or check_pcb(board)
         self.target_mcu = target_mcu or self.topology.mcu_part or "STM32F103C8T6"
+        self.profile = resolve_mcu_profile(self.target_mcu)
+        self.diff_summary = diff_summary
         self.template_dir = Path(__file__).resolve().parent / "templates"
 
     def _parse_pin_name(self, pin_name_or_net: str) -> tuple[str, int] | None:
@@ -276,6 +334,12 @@ class FirmwareGenerator:
 
         si_pi_block = "\n".join(si_pi_macros)
         gpio_block = "\n".join(gpio_macros)
+        migration_block = ""
+        if self.diff_summary:
+            safe_lines = "\n".join(f" * {line}" for line in self.diff_summary.splitlines()[:25])
+            migration_block = f"\n/* PinBridge Migration Summary:\n{safe_lines}\n */\n#define PINBRIDGE_MIGRATED_PROJECT 1\n"
+
+        profile_defs = "\n".join(f"#define {d} 1" for d in self.profile.compile_defs)
 
         return f"""#ifndef __BOARD_CONFIG_H
 #define __BOARD_CONFIG_H
@@ -295,11 +359,14 @@ extern "C" {{
 /* Board identification */
 #define BOARD_NAME             "{self.board.project.name}"
 #define BOARD_TARGET_MCU       "{self.target_mcu}"
-
+#define BOARD_TARGET_FAMILY    "{self.profile.family}"
+#define BOARD_TARGET_ARCH      "{self.profile.arch}"
+{profile_defs}
+{migration_block}
 /* Clock configuration */
 #define HSE_VALUE              ((uint32_t){hse_freq}UL)
 #define LSE_VALUE              ((uint32_t){lse_freq}UL)
-#define SYSCLK_FREQ_HZ         72000000UL
+#define SYSCLK_FREQ_HZ         {self.profile.sysclk_hz}UL
 
 {si_pi_block}
 
@@ -323,20 +390,21 @@ void Board_Print_Audit_Report(void);
 
     def _render_board_config_c(self, gpios: list[GpioPinConfig]) -> str:
         """Render board_config.c with clock setup, GPIO initialization, and SI/PI audit."""
-        # Calculate PLL multiplier based on HSE
+        # Calculate PLL multiplier based on HSE and target SYSCLK
         hse_freq = 8000000
         for c in self.topology.crystals:
             if c.role == "HSE" and c.freq_hz > 0:
                 hse_freq = int(c.freq_hz)
 
-        # 72MHz target: PLL = 72M / HSE
-        pll_mul = 9
-        if hse_freq == 12000000:
-            pll_mul = 6
-        elif hse_freq == 16000000:
-            pll_mul = 4
-        elif hse_freq == 8000000:
-            pll_mul = 9
+        target_hz = self.profile.sysclk_hz
+        pll_mul = max(2, min(16, int(round(target_hz / max(hse_freq, 1)))))
+        if self.profile.profile_key == "stm32f103":
+            if hse_freq == 12000000:
+                pll_mul = 6
+            elif hse_freq == 16000000:
+                pll_mul = 4
+            elif hse_freq == 8000000:
+                pll_mul = 9
 
         pll_macro = f"((uint32_t)({pll_mul - 2}UL << 18))"  # PLLMUL bits in RCC_CFGR
 
@@ -514,6 +582,8 @@ extern "C" {
         """Render CMakeLists.txt configured for arm-none-eabi and Ninja."""
         ascii_only = re.sub(r"[^A-Za-z0-9_]", "_", project_name).strip("_")
         clean_project = ascii_only if ascii_only and not ascii_only.startswith("_") else "pinbridge_firmware"
+        defs_flags = " ".join(f"-D{d}" for d in self.profile.compile_defs)
+        mcu_flags = self.profile.cpu_flags or "-mcpu=cortex-m3 -mthumb"
         return f"""cmake_minimum_required(VERSION 3.20)
 
 # Toolchain configuration (must precede project() call)
@@ -526,8 +596,8 @@ project({clean_project} C ASM)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-# Architecture & Compiler Flags
-set(MCU_FLAGS "-mcpu=cortex-m3 -mthumb")
+# Architecture & Compiler Flags ({self.profile.display_name})
+set(MCU_FLAGS "{mcu_flags} {defs_flags}")
 set(CMAKE_C_FLAGS "${{MCU_FLAGS}} -Wall -Wextra -O2 -ffunction-sections -fdata-sections")
 set(CMAKE_C_FLAGS_DEBUG "${{MCU_FLAGS}} -Wall -Wextra -g -O0 -ffunction-sections -fdata-sections")
 set(CMAKE_C_FLAGS_RELEASE "${{MCU_FLAGS}} -Wall -Wextra -O2 -ffunction-sections -fdata-sections")
@@ -559,17 +629,123 @@ set(SOURCES
 add_executable(${{PROJECT_NAME}}.elf ${{SOURCES}})
 
 # Generate HEX, BIN, and size report
-add_custom_command(TARGET ${{PROJECT_NAME}}.elf POST_BUILD
-    COMMAND ${{CMAKE_OBJCOPY}} -O ihex ${{PROJECT_NAME}}.elf ${{PROJECT_NAME}}.hex
-    COMMAND ${{CMAKE_OBJCOPY}} -O binary ${{PROJECT_NAME}}.elf ${{PROJECT_NAME}}.bin
-    COMMAND ${{CMAKE_SIZE}} ${{PROJECT_NAME}}.elf
-    COMMENT "Building ${{PROJECT_NAME}}.hex and ${{PROJECT_NAME}}.bin..."
-)
+if(CMAKE_OBJCOPY)
+    add_custom_command(TARGET ${{PROJECT_NAME}}.elf POST_BUILD
+        COMMAND ${{CMAKE_OBJCOPY}} -O ihex ${{PROJECT_NAME}}.elf ${{PROJECT_NAME}}.hex
+        COMMAND ${{CMAKE_OBJCOPY}} -O binary ${{PROJECT_NAME}}.elf ${{PROJECT_NAME}}.bin
+        COMMENT "Generating ${{PROJECT_NAME}}.hex and ${{PROJECT_NAME}}.bin..."
+    )
+endif()
+if(CMAKE_SIZE)
+    add_custom_command(TARGET ${{PROJECT_NAME}}.elf POST_BUILD
+        COMMAND ${{CMAKE_SIZE}} ${{PROJECT_NAME}}.elf
+        COMMENT "Reporting firmware size for ${{PROJECT_NAME}}.elf..."
+    )
+elseif(ARM_SIZE)
+    add_custom_command(TARGET ${{PROJECT_NAME}}.elf POST_BUILD
+        COMMAND ${{ARM_SIZE}} ${{PROJECT_NAME}}.elf
+        COMMENT "Reporting firmware size for ${{PROJECT_NAME}}.elf..."
+    )
+endif()
 """
+
+    def _generate_esp32s3(self, out: Path, gpios: list[GpioPinConfig]) -> list[Path]:
+        """Generate standard ESP-IDF CMake project for ESP32-S3 targets."""
+        main_dir = out / "main"
+        main_dir.mkdir(parents=True, exist_ok=True)
+        generated_files: list[Path] = []
+
+        ascii_only = re.sub(r"[^A-Za-z0-9_]", "_", self.board.project.name).strip("_")
+        clean_project = ascii_only if ascii_only and not ascii_only.startswith("_") else "pinbridge_esp32s3"
+
+        gpio_lines: list[str] = []
+        for idx, g in enumerate(gpios):
+            clean_label = re.sub(r"[^A-Za-z0-9_]", "_", g.label).upper()
+            # Parse IOxx / GPIOxx or fallback index
+            m_io = re.search(r"(?:GPIO|IO)(\d{1,2})", g.net_name, re.IGNORECASE)
+            gpio_num = int(m_io.group(1)) if m_io else ((idx + 4) % 48)
+            gpio_lines.append(f"#define {clean_label}_GPIO_NUM GPIO_NUM_{gpio_num}")
+            gpio_lines.append(f"#define {clean_label}_ACTIVE_LEVEL {g.active_level}")
+
+        hint_lines = []
+        for h in self.pcb_report.firmware_hints:
+            hint_lines.append(f"/* [{h.bus}] {h.action}: {h.reason} */")
+            hint_lines.append(f"#define BOARD_{h.bus.upper()}_{h.action} 1")
+
+        dynamic_targets = {
+            out / "CMakeLists.txt": (
+                "cmake_minimum_required(VERSION 3.16)\n"
+                "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n"
+                f"project({clean_project})\n"
+            ),
+            out / "sdkconfig.defaults": (
+                'CONFIG_IDF_TARGET="esp32s3"\n'
+                "CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y\n"
+            ),
+            main_dir / "CMakeLists.txt": (
+                'idf_component_register(SRCS "app_main.c"\n'
+                '                    INCLUDE_DIRS ".")\n'
+            ),
+            main_dir / "board_config.h": "\n".join(
+                [
+                    "#ifndef __BOARD_CONFIG_H",
+                    "#define __BOARD_CONFIG_H",
+                    f'#define BOARD_NAME "{self.board.project.name}"',
+                    f'#define BOARD_TARGET_MCU "{self.target_mcu}"',
+                    f"#define SYSCLK_FREQ_HZ {self.profile.sysclk_hz}UL",
+                    *hint_lines,
+                    *gpio_lines,
+                    "/* USER CODE BEGIN Includes */",
+                    "/* USER CODE END Includes */",
+                    "#endif",
+                    "",
+                ]
+            ),
+            main_dir / "app_main.c": (
+                '#include <stdio.h>\n'
+                '#include "freertos/FreeRTOS.h"\n'
+                '#include "freertos/task.h"\n'
+                '#include "driver/gpio.h"\n'
+                '#include "board_config.h"\n\n'
+                "/* USER CODE BEGIN Includes */\n/* USER CODE END Includes */\n\n"
+                "void app_main(void) {\n"
+                '    printf("PinBridge-EDA ESP32-S3 Board Init: %s\\n", BOARD_NAME);\n'
+                "    /* USER CODE BEGIN 2 */\n    /* USER CODE END 2 */\n"
+                "    while (1) {\n"
+                "        /* USER CODE BEGIN WHILE */\n"
+                "        vTaskDelay(pdMS_TO_TICKS(500));\n"
+                "        /* USER CODE END WHILE */\n"
+                "    }\n"
+                "}\n"
+            ),
+        }
+
+        for path, new_content in dynamic_targets.items():
+            if path.exists():
+                preserved = extract_user_code_blocks(path.read_text(encoding="utf-8"))
+                final_content = inject_user_code_blocks(new_content, preserved)
+            else:
+                final_content = new_content
+            path.write_text(final_content, encoding="utf-8")
+            generated_files.append(path)
+
+        board_spec_path = out / "board_spec.json"
+        board_spec_path.write_text(self.board.to_json(indent=2), encoding="utf-8")
+        generated_files.append(board_spec_path)
+
+        si_pi_report_path = out / "si_pi_report.json"
+        si_pi_report_path.write_text(self.pcb_report.to_json(indent=2), encoding="utf-8")
+        generated_files.append(si_pi_report_path)
+        return generated_files
 
     def generate(self, output_dir: str | Path) -> list[Path]:
         """Generate the complete firmware CMake project preserving existing user code."""
         out = Path(output_dir).resolve()
+        gpios = self._collect_gpio_pins()
+
+        if self.profile.profile_key == "esp32s3":
+            return self._generate_esp32s3(out, gpios)
+
         core_inc = out / "Core" / "Inc"
         core_src = out / "Core" / "Src"
         cmsis = out / "Drivers" / "CMSIS"
@@ -591,11 +767,12 @@ add_custom_command(TARGET ${{PROJECT_NAME}}.elf POST_BUILD
         )
         generated_files.append(ld_dir / "STM32F103C8Tx_FLASH.ld")
 
-        shutil.copy2(
-            stm_tmpl / "startup" / "startup_stm32f103xb.s",
-            startup_dir / "startup_stm32f103xb.s",
-        )
-        generated_files.append(startup_dir / "startup_stm32f103xb.s")
+        startup_dest = startup_dir / "startup_stm32f103xb.s"
+        startup_text = (stm_tmpl / "startup" / "startup_stm32f103xb.s").read_text(encoding="utf-8")
+        if self.profile.arch == "cortex-m4":
+            startup_text = startup_text.replace(".cpu cortex-m3", ".cpu cortex-m4")
+        startup_dest.write_text(startup_text, encoding="utf-8")
+        generated_files.append(startup_dest)
 
         for cmsis_file in (stm_tmpl / "Drivers" / "CMSIS").glob("*"):
             dest = cmsis / cmsis_file.name
@@ -612,10 +789,7 @@ add_custom_command(TARGET ${{PROJECT_NAME}}.elf POST_BUILD
             shutil.copy2(stm_tmpl / "Core" / "Inc" / inc_static, dest)
             generated_files.append(dest)
 
-        # 2. Collect dynamic pin configurations
-        gpios = self._collect_gpio_pins()
-
-        # 3. Dynamic templates with User Code Preservation
+        # 2. Dynamic templates with User Code Preservation
         dynamic_targets = {
             out / "CMakeLists.txt": self._render_cmakelists(self.board.project.name),
             core_inc / "main.h": self._render_main_h(),
