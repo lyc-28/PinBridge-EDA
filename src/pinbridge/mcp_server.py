@@ -263,6 +263,10 @@ def handle_jsonrpc_message(msg: dict[str, Any]) -> dict[str, Any] | None:
 
 def run_stdio_server() -> None:
     """Read newline-delimited JSON-RPC messages from stdin and write responses to stdout."""
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     for raw_line in sys.stdin:
         line = raw_line.strip()
         if not line:

@@ -405,8 +405,25 @@ void Board_Print_Audit_Report(void);
                 pll_mul = 4
             elif hse_freq == 8000000:
                 pll_mul = 9
+        elif self.profile.profile_key == "gd32f103" and hse_freq == 8000000:
+            # 12 -> x14 (112MHz) in STM32, or 10 -> x12 (96MHz, USB-safe 48MHz);
+            # GD32 RCU_CFG0 supports x13.5 (108MHz) via PLLMF[4:0]=0x0C (PLLMF_4=0, [3:0]=12 -> x13.5 on GD32F10x).
+            pll_mul = 14  # produces PLLMUL field (14-2)=12 (0x0C -> x13.5=108MHz on GD32F103)
 
         pll_macro = f"((uint32_t)({pll_mul - 2}UL << 18))"  # PLLMUL bits in RCC_CFGR
+
+        # Detect AFIO peripheral remapping from schematic topology / checker
+        remap_lines: list[str] = []
+        usart1_nets = " ".join(self.topology.peripheral_nets.get("USART1", [])).upper()
+        i2c1_nets = " ".join(self.topology.peripheral_nets.get("I2C1", [])).upper()
+        spi1_nets = " ".join(self.topology.peripheral_nets.get("SPI1", [])).upper()
+        if "PB6" in usart1_nets or "PB7" in usart1_nets:
+            remap_lines.append("  AFIO->MAPR |= AFIO_MAPR_USART1_REMAP; /* Remap USART1 to PB6/PB7 */")
+        if "PB8" in i2c1_nets or "PB9" in i2c1_nets:
+            remap_lines.append("  AFIO->MAPR |= AFIO_MAPR_I2C1_REMAP;   /* Remap I2C1 to PB8/PB9 */")
+        if any(p in spi1_nets for p in ("PB3", "PB4", "PB5")):
+            remap_lines.append("  AFIO->MAPR |= AFIO_MAPR_SPI1_REMAP;   /* Remap SPI1 to PB3/PB4/PB5 */")
+        remap_block = ("\n" + "\n".join(remap_lines) + "\n") if remap_lines else ""
 
         # Ports needing clock enable
         ports_needed = {g.port for g in gpios}
@@ -442,7 +459,7 @@ void SystemClock_Config(void) {{
     __NOP();
   }}
 
-  /* FLASH Latency: 2 Wait States for 72MHz */
+  /* FLASH Latency: 2 Wait States */
   FLASH->ACR |= FLASH_ACR_PRFTBE | FLASH_ACR_LATENCY_2WS;
 
   /* Configure AHB=DIV1, APB1=DIV2, APB2=DIV1, PLLSRC=HSE */
@@ -464,15 +481,17 @@ void SystemClock_Config(void) {{
   }}
 
   SystemCoreClockUpdate();
+  SystemCoreClock = SYSCLK_FREQ_HZ;
+  SysTick_Config(SystemCoreClock / 1000UL);
 }}
 
 void MX_GPIO_Init(void) {{
   GPIO_InitTypeDef gpio = {{0}};
 
-  /* Enable GPIO Clocks */
+  /* Enable AFIO & GPIO Clocks */
   RCC->APB2ENR |= RCC_APB2ENR_AFIOEN;
 {port_en_block}
-
+{remap_block}
 {gpio_init_block}
   /* USER CODE BEGIN MX_GPIO_Init_Post */
   /* USER CODE END MX_GPIO_Init_Post */
@@ -740,7 +759,12 @@ endif()
 
     def generate(self, output_dir: str | Path) -> list[Path]:
         """Generate the complete firmware CMake project preserving existing user code."""
-        out = Path(output_dir).resolve()
+        raw_out = str(output_dir)
+        if Path("/mnt").is_dir() and len(raw_out) >= 3 and raw_out[1:3] in (":\\", ":/") and raw_out[0].isalpha():
+            norm_out = raw_out.replace("\\", "/")
+            out = Path(f"/mnt/{norm_out[0].lower()}/{norm_out[3:]}").resolve()
+        else:
+            out = Path(output_dir).resolve()
         gpios = self._collect_gpio_pins()
 
         if self.profile.profile_key == "esp32s3":

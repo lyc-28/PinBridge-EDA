@@ -93,9 +93,19 @@ def _parse_stream_docs(file_path: Path) -> list[_DocSection]:
     return docs
 
 
+def _normalize_input_path(target: str | Path) -> Path:
+    """Translate Windows drive paths (e.g. D:\\...) to /mnt/d/... when running under Linux/WSL."""
+    raw = str(target)
+    if sys.platform != "win32":
+        norm = raw.replace("\\", "/")
+        if len(norm) >= 3 and norm[1] == ":" and norm[2] == "/" and norm[0].isalpha():
+            return Path(f"/mnt/{norm[0].lower()}/{norm[3:]}")
+    return Path(target)
+
+
 def _resolve_project_paths(target: str | Path) -> tuple[Path, Path]:
     """Accept either a `.eprj3` file path or the project root folder."""
-    p = Path(target)
+    p = _normalize_input_path(target)
     if p.is_file() and p.suffix == ".eprj3":
         return p.parent, p
     if p.is_dir():

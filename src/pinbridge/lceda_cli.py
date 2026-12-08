@@ -244,16 +244,67 @@ class LcedaCli:
         val = res.require_ok("session list")
         return list(val) if isinstance(val, list) else []
 
-    def open_project(self, eprj3_path: str | Path, *, headless: bool = True) -> dict[str, Any]:
-        target = Path(eprj3_path)
+    def _resolve_eprj3_file(self, eprj3_path: str | Path) -> Path:
+        raw = str(eprj3_path)
+        if _is_wsl():
+            norm = raw.replace("\\", "/")
+            if len(norm) >= 3 and norm[1] == ":" and norm[2] == "/" and norm[0].isalpha():
+                raw = f"/mnt/{norm[0].lower()}/{norm[3:]}"
+        target = Path(raw)
         if target.is_dir():
             direct = target / f"{target.name}.eprj3"
             if direct.is_file():
-                target = direct
-            else:
-                matches = sorted(target.glob("*.eprj3"))
-                if matches:
-                    target = matches[0]
+                return direct
+            matches = sorted(target.glob("*.eprj3"))
+            if matches:
+                return matches[0]
+        return target
+
+    def find_alive_user_session(self, eprj3_path: str | Path) -> str | None:
+        """Return sessionId if the project is already open in a visible user GUI session."""
+        target = self._resolve_eprj3_file(eprj3_path)
+        expected_names = {target.stem}
+        if target.is_file():
+            try:
+                meta = json.loads(target.read_text(encoding="utf-8"))
+                if meta.get("name"):
+                    expected_names.add(str(meta["name"]))
+            except Exception:
+                pass
+        expected_parent = self.to_cli_path(target.parent.parent).rstrip("\\/").lower()
+
+        try:
+            sessions = self.session_list()
+        except Exception:
+            return None
+
+        for sess in sessions:
+            if sess.get("status") != "alive" or sess.get("headless", False):
+                continue
+            sid = str(sess.get("sessionId") or "")
+            if not sid:
+                continue
+            title = str(sess.get("title") or "")
+            # Check live project info on this GUI session
+            try:
+                info = self.invoke(
+                    sid,
+                    code="return await eda.dmt_Project.getCurrentProjectInfo().catch(() => null);",
+                    timeout_ms=10000,
+                )
+            except Exception:
+                info = None
+            if isinstance(info, dict):
+                fname = str(info.get("friendlyName") or "")
+                team = str(info.get("teamUuid") or "").rstrip("\\/").lower()
+                if fname in expected_names and (not team or team == expected_parent):
+                    return sid
+            elif any(n and n in title for n in expected_names):
+                return sid
+        return None
+
+    def open_project(self, eprj3_path: str | Path, *, headless: bool = True) -> dict[str, Any]:
+        target = self._resolve_eprj3_file(eprj3_path)
         cli_path = self.to_cli_path(target)
         args = ["open", "--path", cli_path]
         if headless:
@@ -271,8 +322,20 @@ class LcedaCli:
         return self.run_raw(args)
 
     @contextmanager
-    def session(self, eprj3_path: str | Path, *, headless: bool = True) -> Iterator[str]:
-        """Open a CLI session for `eprj3_path` and destroy it on exit."""
+    def session(
+        self,
+        eprj3_path: str | Path,
+        *,
+        headless: bool = True,
+        reuse_user_session: bool = True,
+    ) -> Iterator[str]:
+        """Attach to an active GUI session if open, or open a CLI session and destroy on exit."""
+        if reuse_user_session:
+            user_sid = self.find_alive_user_session(eprj3_path)
+            if user_sid:
+                yield user_sid
+                return
+
         opened = self.open_project(eprj3_path, headless=headless)
         session_id = str(opened["sessionId"])
         try:
@@ -505,10 +568,14 @@ if (!pcbs || pcbs.length === 0) throw new Error('NO_PCBS');
 const targetPcb = pcbUuid ? pcbs.find(p => p.uuid === pcbUuid) : pcbs[0];
 if (!targetPcb || !targetPcb.uuid) throw new Error('PCB_NOT_FOUND');
 
-const tabId = await eda.dmt_EditorControl.openDocument(targetPcb.uuid);
-if (!tabId) throw new Error('OPEN_PCB_DOCUMENT_FAILED');
-const ready = await eda.dmt_EditorControl.waitForDocumentReady(tabId, 30000);
-if (!ready) throw new Error('PCB_DOCUMENT_NOT_READY');
+let curDoc = await eda.dmt_SelectControl.getCurrentDocumentInfo().catch(() => null);
+let tabId = (curDoc && curDoc.uuid === targetPcb.uuid) ? curDoc.tabId : null;
+if (!tabId) {
+  tabId = await eda.dmt_EditorControl.openDocument(targetPcb.uuid);
+  if (!tabId) throw new Error('OPEN_PCB_DOCUMENT_FAILED');
+  const ready = await eda.dmt_EditorControl.waitForDocumentReady(tabId, 30000);
+  if (!ready) throw new Error('PCB_DOCUMENT_NOT_READY');
+}
 
 await eda.pcb_SelectControl.clearSelected();
 const uniqIds = Array.from(new Set((primitiveIds || []).map(String).filter(Boolean)));
@@ -516,6 +583,7 @@ if (uniqIds.length === 0) {
   return { pcbUuid: targetPcb.uuid, tabId, requested: 0, ok: true, selectedIds: [] };
 }
 const ok = await eda.pcb_SelectControl.doSelectPrimitives(uniqIds);
+await eda.dmt_EditorControl.zoomToSelectedPrimitives().catch(() => null);
 const selectedIds = await eda.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId().catch(() => []);
 return {
   pcbUuid: targetPcb.uuid,

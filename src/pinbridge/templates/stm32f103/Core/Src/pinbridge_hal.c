@@ -3,8 +3,8 @@
 static volatile uint32_t uwTick = 0;
 
 void HAL_Init(void) {
-  /* Setup SysTick for 1ms interrupt assuming 72MHz clock initially */
-  SysTick_Config(72000000UL / 1000UL);
+  /* Setup SysTick for 1ms interrupt using current SystemCoreClock */
+  SysTick_Config(SystemCoreClock / 1000UL);
 }
 
 void HAL_IncTick(void) {

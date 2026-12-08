@@ -277,6 +277,11 @@ class BuildRunner:
 
         return diagnostics
 
+    def _resolve_dir(self, path: str | Path) -> Path:
+        if self.is_wsl:
+            return to_wsl_path(path).resolve()
+        return Path(path).resolve()
+
     def configure(
         self,
         project_dir: str | Path,
@@ -284,8 +289,8 @@ class BuildRunner:
         build_type: str = "Release",
     ) -> BuildResult:
         """Run CMake configuration step."""
-        p_dir = Path(project_dir).resolve()
-        b_dir = Path(build_dir).resolve() if build_dir else p_dir / "build"
+        p_dir = self._resolve_dir(project_dir)
+        b_dir = self._resolve_dir(build_dir) if build_dir else p_dir / "build"
         b_dir.mkdir(parents=True, exist_ok=True)
 
         if self.use_windows_cmd:
@@ -311,8 +316,8 @@ class BuildRunner:
 
     def build(self, project_dir: str | Path, build_dir: str | Path | None = None) -> BuildResult:
         """Run Ninja build step."""
-        p_dir = Path(project_dir).resolve()
-        b_dir = Path(build_dir).resolve() if build_dir else p_dir / "build"
+        p_dir = self._resolve_dir(project_dir)
+        b_dir = self._resolve_dir(build_dir) if build_dir else p_dir / "build"
 
         if self.use_windows_cmd:
             cmd = f"ninja -C {to_win_path(b_dir)}"
@@ -344,7 +349,7 @@ class BuildRunner:
 
     def analyze(self, project_dir: str | Path) -> BuildResult:
         """Run Cppcheck static analysis."""
-        p_dir = Path(project_dir).resolve()
+        p_dir = self._resolve_dir(project_dir)
         cppcheck_exe = ToolchainDetector.find_cppcheck()
 
         # Suppress non-critical library warnings and check Core/Src
@@ -482,7 +487,7 @@ class CompilerSelfHealer:
         llm_repair_callback: Callable[[Path, int, str, str], str | None] | None = None,
     ) -> tuple[bool, list[str], list[BuildResult]]:
         """Run iterative build -> parse errors -> repair -> retry loop until 0 Errors."""
-        p_dir = Path(project_dir).resolve()
+        p_dir = self.runner._resolve_dir(project_dir)
         repairs_applied: list[str] = []
         all_results: list[BuildResult] = []
 

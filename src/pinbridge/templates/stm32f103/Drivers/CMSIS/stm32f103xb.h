@@ -187,6 +187,9 @@ typedef struct {
 #define RCC_CFGR_USBPRE     (1UL << 22)
 
 #define RCC_APB2ENR_AFIOEN   (1UL << 0)
+#define AFIO_MAPR_SPI1_REMAP   (1UL << 0)
+#define AFIO_MAPR_I2C1_REMAP   (1UL << 1)
+#define AFIO_MAPR_USART1_REMAP (1UL << 2)
 #define RCC_APB2ENR_IOPAEN   (1UL << 2)
 #define RCC_APB2ENR_IOPBEN   (1UL << 3)
 #define RCC_APB2ENR_IOPCEN   (1UL << 4)
