@@ -262,9 +262,9 @@ def _apply_pin_migration_for_case3(sch_file: Path) -> None:
     for ln in lines:
         if '"id":"e2076"' in ln and '"PC13"' in ln:
             ln = ln.replace('"PC13"', '"PB12"')
-        elif '"id":"e2925"' in ln and '"PA9/USART1_TX"' in ln:
+        elif '"PA9/USART1_TX"' in ln:
             ln = ln.replace('"PA9/USART1_TX"', '"PA9"')
-        elif '"id":"e2951"' in ln and '"PA10/USART1_RX"' in ln:
+        elif '"PA10/USART1_RX"' in ln:
             ln = ln.replace('"PA10/USART1_RX"', '"PA10"')
         elif '"id":"e2943"' in ln and '"PB6"' in ln:
             ln = ln.replace('"PB6"', '"PB6/USART1_TX"')

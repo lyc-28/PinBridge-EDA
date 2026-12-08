@@ -70,7 +70,12 @@ def test_multi_mcu_migration_and_live_builds() -> None:
             gen = FirmwareGenerator(board, sch.topology, pcb, target_mcu=mcu)
             gen.generate(fw_dir)
             hdr = (fw_dir / "Core" / "Inc" / "board_config.h").read_text(encoding="utf-8")
+            cfg_c = (fw_dir / "Core" / "Src" / "board_config.c").read_text(encoding="utf-8")
+            hal_c = (fw_dir / "Core" / "Src" / "pinbridge_hal.c").read_text(encoding="utf-8")
             assert expected_define in hdr
+            assert "AFIO_MAPR_USART1_REMAP" in cfg_c
+            assert "SystemCoreClock / 1000UL" in cfg_c
+            assert "SystemCoreClock / 1000UL" in hal_c
             results = runner.full_build_and_check(fw_dir)
             assert all(r.success for r in results), [(r.phase, r.summary, r.stderr) for r in results]
             assert any(fw_dir.glob("build/*.elf"))
