@@ -1,0 +1,67 @@
+{
+  "name": "case3_pin_migration",
+  "owner_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "creator_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "created_at": "2026-12-05 13:44:18",
+  "updated_at": "2026-12-05 13:44:18",
+  "modifier_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "content": "<p><img style=\"display:block;margin-left:auto;margin-right:auto\" src=\"//image.lceda.cn/pullimage/YUpEGjhXBEwbRLc1Sj5sus8JxDNp8mKa9fgX8iyY.jpeg\" alt=\"\" width=\"1280\" height=\"11202\"></p>",
+  "archive": false,
+  "cbb_project": 0,
+  "thumb": "",
+  "ticket": 1,
+  "g_ticket": 1,
+  "boards": [],
+  "block_symbol_attrs_groups": {},
+  "default_sheet": "",
+  "branch_uuid": "",
+  "pcb_count": 0,
+  "format": "folder",
+  "config": "{\"type\":\"DOCHEAD\",\"ticket\":2}||{\"docType\":\"BOARD\",\"client\":\"6477df0510f89e98\",\"uuid\":\"7f6ef4c266790c9b\",\"updateTime\":1796449412151,\"version\":\"1796449412151\",\"editVersion\":\"4.1.126\",\"user\":{\"uuid\":\"e86035ef64ac4a5890b26885cc65e936\",\"nickname\":\"chenfengfuyu\",\"username\":\"chenfengfuyu\",\"avatar\":\"/image/avatar-default.png\"}}|\n{\"type\":\"META\",\"ticket\":1,\"id\":\"META\"}||{\"title\":\"地阔星STM32F103C8T6开发板\",\"zIndex\":1}|\n{\"type\":\"DOCHEAD\",\"ticket\":192}||{\"docType\":\"CONFIG\",\"client\":\"6477df0510f89e98\",\"uuid\":\"CONFIG\",\"updateTime\":1796449412151,\"version\":\"1796449412151\",\"editVersion\":\"4.1.126\",\"user\":{\"uuid\":\"e86035ef64ac4a5890b26885cc65e936\",\"nickname\":\"chenfengfuyu\",\"username\":\"chenfengfuyu\",\"avatar\":\"/image/avatar-default.png\"}}|\n{\"type\":\"META\",\"ticket\":193,\"id\":\"META\"}||{\"defaultSheet\":\"\"}",
+  "profile": {
+    "boards": {
+      "7f6ef4c266790c9b": {
+        "uuid": "7f6ef4c266790c9b",
+        "title": "地阔星STM32F103C8T6开发板",
+        "zIndex": 1
+      }
+    },
+    "schematics": {
+      "2e95d43523324d5b80951bb26d06ba2f": {
+        "uuid": "2e95d43523324d5b80951bb26d06ba2f",
+        "name": "F103",
+        "board": "7f6ef4c266790c9b",
+        "version": "1718262700000",
+        "updateTime": 1718262700000
+      }
+    },
+    "sheets": {
+      "459c9f31168f4d1087f8a7f633b59b3e": {
+        "uuid": "459c9f31168f4d1087f8a7f633b59b3e",
+        "title": "core",
+        "schematic_uuid": "2e95d43523324d5b80951bb26d06ba2f",
+        "zIndex": 1,
+        "version": "1718263677000",
+        "updateTime": 1718263677000
+      }
+    },
+    "pcbs": {
+      "d9e4c3d6ac7143349511f3dcb7bd6ca6": {
+        "uuid": "d9e4c3d6ac7143349511f3dcb7bd6ca6",
+        "title": "PCB",
+        "board": "7f6ef4c266790c9b",
+        "zIndex": null,
+        "parent_uuid": "",
+        "version": "1718263710000",
+        "updateTime": 1718263710000
+      }
+    },
+    "panels": {},
+    "blockSymbols": {},
+    "owner": {
+      "uuid": "D:\\Project\\PinBridge-EDA\\examples",
+      "username": "",
+      "nickname": ""
+    }
+  }
+}
